@@ -1,9 +1,9 @@
 # TeamKnowledge
-单团队私有知识库原型。使用 Node.js 内置 HTTP、SQLite 和加盐 scrypt 密码哈希，无第三方运行依赖。
+单团队私有知识库原型。使用 Node.js 内置 HTTP、SQLite 和加盐 scrypt 密码哈希，课程表 Excel 导入使用 SheetJS。
 
 ## 本地运行
 
-使用 Node.js 24.13+ 或 26，在仓库根目录运行，无需 npm install。
+使用 Node.js 24.13+ 或 26，在仓库根目录运行。首次运行先执行 `npm install` 安装 Excel 解析依赖。
 
 - 临时体验：`npm run demo`，打开 http://127.0.0.1:18320/ ，点击「进入临时演示空间」。仅监听本机，数据随进程退出而清空，不要录入真实资料。
 - 正式使用：先停止演示服务，再运行 `npm start`，从终端复制初始化密钥到页面，创建第一位管理员。后续从「团队成员」添加账号、修改角色或停用成员。

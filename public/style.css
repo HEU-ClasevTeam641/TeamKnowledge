@@ -52,6 +52,30 @@ h1 { font-size:28px; letter-spacing:.5px; color:#162f57 }
 .views { gap:2px; border-left:1px solid #dfe4ed; padding-left:14px; color:var(--muted) }
 .views button { padding:6px }
 #records { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:20px }
+.week-toggle { margin-left:auto; flex:none; color:var(--blue) }
+.week-toggle + .sort { margin-left:0 }
+#records.weekly { display:block; background:white; border:1px solid var(--line); border-radius:14px; overflow:hidden }
+.week-nav { display:flex; align-items:center; flex-wrap:wrap; padding:10px 14px; color:var(--blue) }
+.week-nav strong { margin-right:auto; color:#334057 }
+.week-days { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); border-top:1px solid var(--line) }
+.day { padding:8px; min-height:245px }
+.day + .day { border-left:1px solid var(--line) }
+.day>strong { display:block; padding:7px 0; text-align:center; font-size:13px; border-radius:7px }
+.today { color:white; background:var(--blue) }
+.slot { background:#edf4ff; border-left:3px solid #6094ee; border-radius:7px; margin-top:8px }
+.slot button[data-action=open] { display:block; text-align:left; width:100%; overflow-wrap:anywhere; color:#536079; font-size:12px }
+.slot b,.slot strong { display:block; color:#305fc0 }
+.slot strong { color:#1c2940; margin:5px 0; font-size:14px }
+.slot button[data-action=favorite] { margin-left:auto; color:var(--muted); padding:5px }
+.slot svg { width:16px; height:16px }
+.add-day { width:100%; color:var(--muted); margin-top:6px }
+@media(max-width:1050px) {
+  .week-days { display:block }
+  .day { min-height:0; display:grid; grid-template-columns:100px 1fr; align-items:start; gap:6px }
+  .day + .day { border:0; border-top:1px solid var(--line) }
+  .slot { grid-column:2; display:flex; align-items:center; margin:0 }
+  .add-day { grid-column:2; margin:0 }
+}
 article { position:relative; padding:20px 21px 0; background:white; border-radius:14px; border:1px solid #e2e7f0; box-shadow:0 2px 5px #192d5004; transition:.2s; min-width:0 }
 article:hover { border-color:#adc8ff; box-shadow:0 5px 14px #243d6510 }
 .top { color:#98a4b8 }
@@ -141,6 +165,10 @@ textarea { resize:vertical }
 .weekdays legend { color:var(--muted); font-size:12px; padding:0 5px }
 .weekdays label { display:flex; gap:5px; align-items:center; margin:0; font-weight:400 }
 .weekdays input { width:auto; margin:0 }
+.import-preview { max-height:360px; overflow:auto; border:1px solid var(--line); border-radius:8px; margin:12px 0 }
+.import-preview div { display:flex; justify-content:space-between; gap:12px; padding:9px 12px; border-bottom:1px solid var(--line); font-size:13px }
+.import-preview div:last-child { border-bottom:0 }
+.import-preview span { color:var(--muted); text-align:right }
 .danger { color:#c63849; margin-right:auto }
 .attach-pill { display:inline-flex; align-items:center; gap:3px; font-size:12px; color:#5a6b86; background:#f2f5fb; padding:3px 7px; border-radius:6px }
 .attach-pill svg { width:13px; height:13px }

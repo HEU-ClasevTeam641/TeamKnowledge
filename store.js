@@ -108,6 +108,11 @@ function fieldValue(field, raw, members) {
 export const fieldTypes = ['text', 'textarea', 'number', 'date', 'select', 'checkbox']
 export const fieldRoles = { due: 'date', priority: 'select', status: 'select' }
 
+function validDate(date) {
+  return /^\d{4}-\d\d-\d\d$/.test(date) && Number.isFinite(Date.parse(date))
+    && new Date(date).toISOString().startsWith(date)
+}
+
 export function loadPlugins(directory) {
   const plugins = new Map()
   const validKey = key => typeof key === 'string' && /^[a-z][a-z0-9_-]{0,39}$/.test(key)
@@ -164,6 +169,13 @@ export function loadPlugins(directory) {
       check(field.showWhen.equals === undefined
         || ['string', 'number', 'boolean'].includes(typeof field.showWhen.equals), `联动值无效 ${file}`)
       if (field.showWhen.equals === undefined) field.showWhen.equals = true
+    }
+    if (plugin.view === 'weekly') {
+      for (const key of ['start', 'end']) {
+        const field = plugin.fields.find(item => item.key === key)
+        check(field?.required && field.type === 'text' && !field.showWhen, `周视图需要必填的单行字段 ${key}：${file}`)
+      }
+      check(!plugin.fields.some(field => field.key === 'until' && (!['text', 'date'].includes(field.type) || field.showWhen)))
     }
     plugins.set(plugin.id, plugin)
   }
@@ -450,6 +462,12 @@ export function openStore(filename, { uploadsDir, reminderService, push } = {}) 
         ? (field.type === 'checkbox' ? false : field.type === 'number' ? null : '')
         : fieldValue(field, body.fields[field.key], members)]))
     check(Object.keys(body.fields).every(key => Object.hasOwn(fields, key)))
+    if (plugin.view === 'weekly') {
+      const time = /^([01]\d|2[0-3]):[0-5]\d$/
+      check(time.test(fields.start) && time.test(fields.end), '时间格式应为 HH:mm')
+      check(fields.start < fields.end, '结束时间必须晚于开始时间')
+      check(!fields.until || (validDate(fields.until) && fields.until >= date), '重复截止日期无效或早于首次日期')
+    }
     const values = [title, date, JSON.stringify(tags), JSON.stringify({
       ...(current ? JSON.parse(current.fields) : {}), ...fields
     }), body.access, Date.now()]

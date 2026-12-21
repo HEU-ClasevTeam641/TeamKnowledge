@@ -1,0 +1,14 @@
+{
+  "id": "timetable",
+  "name": "课程表",
+  "icon": "calendar",
+  "view": "weekly",
+  "fields": [
+    { "key": "start", "label": "上课时间", "required": true },
+    { "key": "end", "label": "下课时间", "required": true },
+    { "key": "until", "label": "每周重复至（留空仅上一次）" },
+    { "key": "location", "label": "上课地点" },
+    { "key": "speaker", "label": "授课人" },
+    { "key": "notes", "label": "备注", "multiline": true }
+  ]
+}

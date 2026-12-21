@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from '../server.js'
 import { loadPlugins } from '../store.js'
+import { weekOf } from '../public/weekly.js'
 
 function temporary() {
   return mkdtempSync(join(tmpdir(), 'knowledge-'))
@@ -39,6 +40,55 @@ const sample = {
   title: '团队培训', date: '2026-12-14', tags: ['示例'], access: 'private',
   plugin: 'course', fields: { notes: '笔记内容' }
 }
+
+test('周视图声明需要两个必填时间字段，拒绝重复键', context => {
+  const directory = temporary(context)
+  const start = { key: 'start', label: '开始', required: true }
+  const end = { key: 'end', label: '结束', required: true }
+  for (const fields of [[start], [start, start], [start, { ...end, required: false }],
+    [start, end, { key: 'until', label: '截止', multiline: true }]]) {
+    writeFileSync(join(directory, 'plan.json'), JSON.stringify({ id: 'plan', name: '计划', view: 'weekly', fields }))
+    assert.throws(() => loadPlugins(directory))
+  }
+})
+
+test('课程表加载、校验、共享、更新与版本冲突', async context => {
+  const { admin, client } = await start(context)
+  const plugin = (await admin()).plugins.find(item => item.id === 'timetable')
+  assert.equal(plugin.view, 'weekly')
+  const fields = { start: '08:00', end: '09:35', until: '2027-01-11', location: 'A201', speaker: '李老师', notes: '' }
+  const lesson = { ...sample, plugin: plugin.id, fields }
+  for (const patch of [{ start: '' }, { start: '8:00' }, { end: '24:00' }, { end: '08:60' },
+    { end: '08:00' }, { end: '07:59' }, { until: '2026-12-13' }, { until: '2027-02-29' }]) {
+    await admin('records', 'POST', { ...lesson, fields: { ...fields, ...patch } }, 400)
+  }
+  const { id } = await admin('records', 'POST', lesson)
+  assert.deepEqual((await admin()).records[0].fields, fields)
+  const reader = client()
+  await admin('members', 'POST', { name: '学生', password, role: 'reader' })
+  await reader('login', 'POST', { name: '学生', password })
+  assert.deepEqual((await reader()).records, [])
+  const update = { ...lesson, version: 1, access: 'view', fields: { ...fields, until: '', location: 'B302' } }
+  await admin(`records/${id}`, 'PUT', update)
+  await admin(`records/${id}`, 'PUT', update, 409)
+  const [saved] = (await reader()).records
+  assert.deepEqual(saved.fields, update.fields)
+  await reader(`records/${id}`, 'PUT', saved, 403)
+  await admin(`records/${id}`, 'DELETE', saved)
+  assert.deepEqual((await reader()).records, [])
+})
+
+test('周视图跨年按周一至周日排列，重复包含截止日，单次只显示一次', () => {
+  const weekly = { date: '2026-12-27', fields: { start: '14:00', until: '2027-01-03' } }
+  const once = { date: '2027-01-03', fields: { start: '08:00' } }
+  const days = weekOf(once.date, [weekly, once])
+  assert.equal(days[0].date, '2026-12-28')
+  assert.deepEqual(days[6].entries, [once, weekly])
+  assert.deepEqual(weekOf('2026-12-21', [weekly, once])[6].entries, [weekly])
+  for (const date of ['2026-12-20', '2027-01-04']) {
+    assert.deepEqual(weekOf(date, [weekly, once]).flatMap(day => day.entries), [])
+  }
+})
 
 test('团队权限、收藏、协作冲突与停用', async context => {
   const { admin, client } = await start(context)

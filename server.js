@@ -6,6 +6,7 @@ import { seed } from './demo.js'
 import { createReminderPlugin } from './reminder-plugin.js'
 
 const assets = new Map(Object.entries({
+  '/weekly.js': 'text/javascript', '/xlsx.full.min.js': 'text/javascript',
   '/': 'text/html', '/app.js': 'text/javascript', '/markdown.js': 'text/javascript', '/style.css': 'text/css',
   '/logo.svg': 'image/svg+xml', '/landscape.svg': 'image/svg+xml',
   '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript'
@@ -232,7 +233,9 @@ export function createApp({ filename = ':memory:', demo = false, secure = false,
     try {
       const path = request.url.split('?')[0]
       if (request.method === 'GET' && assets.has(path)) {
-        const file = new URL(`./public${path === '/' ? '/index.html' : path}`, import.meta.url)
+        const file = path === '/xlsx.full.min.js'
+          ? new URL('./node_modules/xlsx/dist/xlsx.full.min.js', import.meta.url)
+          : new URL(`./public${path === '/' ? '/index.html' : path}`, import.meta.url)
         const content = readFileSync(file)
         response.writeHead(200, { 'Content-Type': `${assets.get(path)}; charset=utf-8` })
         return response.end(content)

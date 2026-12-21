@@ -3,10 +3,15 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24.13" },
+  "engines": {
+    "node": ">=24.13"
+  },
   "scripts": {
     "start": "node server.js",
     "demo": "node server.js --demo",
     "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "xlsx": "0.18.5"
   }
 }

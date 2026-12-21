@@ -1,5 +1,7 @@
 import { escapeHtml as escape, markdownToPlainText, renderMarkdown } from './markdown.js'
 
+import { shiftDate, weekOf } from './weekly.js'
+
 const select = selector => document.querySelector(selector)
 const selectAll = selector => [...document.querySelectorAll(selector)]
 const app = select('#app')
@@ -9,6 +11,7 @@ const MAX_ATTACHMENTS = 20
 const paths = {
   home: 'M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v6H3zM14 15h7v6h-7z',
   star: 'm12 2 3.1 6.5 7 .9-5.1 5 1.3 7-6.3-3.3-6.3 3.3 1.3-7-5.1-5 7-.9z',
+  calendar: 'M3 5h18v16H3zM7 3v5m10-5v5M3 11h18M8 15h2m4 0h2',
   book: 'M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15',
   users: 'M2 20v-2a6 5 0 0 1 12 0v2M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M16 4a3.5 3.5 0 0 1 0 7m1 3q5 0 5 6',
   file: 'M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4',
@@ -82,6 +85,10 @@ let filter = ''
 let search = ''
 let sort = 'updated'
 let list = false
+let weekDate = ''
+let showWeek = true
+let pendingImport = []
+const weekly = () => pluginFor(filter)?.view === 'weekly' && showWeek
 let timer
 let notificationTimer
 let notificationPoll
@@ -180,7 +187,7 @@ async function refresh() {
   removedAttachments = new Set()
   if (!state.user) {
     scope = 'home'
-    filter = search = ''
+    filter = search = weekDate = ''
     app.innerHTML = `<main class="login"><form id="auth">${brand}
       <h2>${state.setup ? '创建团队管理员' : '登录团队知识库'}</h2>
       ${state.setup ? '<label>初始化密钥<input name="key" placeholder="见服务启动日志" required></label>' : ''}
@@ -202,11 +209,13 @@ async function refresh() {
     <label class="search">${icon('search')}<input type="search" value="${escape(search)}" placeholder="搜索知识、标签、作者、附件…" aria-label="搜索知识"><kbd>Ctrl K</kbd></label></header>
     <section><div class="hero"><h1>${scopes[scope]}</h1>
     <p>${state.demo ? '临时演示空间 · ' : ''}${members.filter(member => member.role !== 'disabled').length} 位成员 · ${scoped().length} 条记录</p>
-    ${user.role !== 'reader' && plugins.length ? `<button class="primary" data-action="new">${icon('plus')}新建记录</button>` : ''}</div>
+    ${user.role !== 'reader' && plugins.length ? `<button class="primary" data-action="new">${icon('plus')}新建记录</button>` : ''}
+    ${user.role !== 'reader' && filter === 'timetable' ? `<button data-action="import-excel">${icon('file')}导入 Excel</button>` : ''}</div>
     <div class="tools"><div class="tabs">${[{ id: '', name: '全部' }, ...plugins].map(plugin =>
       `<button data-action="filter" data-key="${plugin.id}" class="${filter === plugin.id ? 'selected' : ''}">${escape(plugin.name)}</button>`).join('')}</div>
-    <label class="sort">${icon('sort')}<select aria-label="排序">${options({ updated: '最近更新', date: '记录日期', title: '按标题' }, sort)}</select></label>
-    <div class="views">${button('grid', 'home', '卡片视图', list ? '' : 'active')}${button('list', 'list', '列表视图', list ? 'active' : '')}</div></div>
+    ${pluginFor(filter)?.view === 'weekly' ? `<button class="week-toggle" data-action="toggle-week">${weekly() ? '全部日程' : '周视图'}</button>` : ''}
+    ${weekly() ? '' : `<label class="sort">${icon('sort')}<select aria-label="排序">${options({ updated: '最近更新', date: '记录日期', title: '按标题' }, sort)}</select></label>
+    <div class="views">${button('grid', 'home', '卡片视图', list ? '' : 'active')}${button('list', 'list', '列表视图', list ? 'active' : '')}</div>`}</div>
     <div id="records"></div></section></main>`
   renderRecords()
   notificationPoll = setTimeout(pollNotifications, 15000)
@@ -330,6 +339,24 @@ function recordSummary(row) {
   return row.fields.summary || rawNotes || Object.values(row.fields).find(Boolean)
 }
 
+function renderWeek(container, records) {
+  const current = today()
+  const days = weekOf(weekDate || current, records)
+  container.className = 'weekly'
+  container.innerHTML = `<div class="week-nav">
+    <strong>${days[0].date} 至 ${days[6].date}</strong>
+    <button data-action="previous-week">上周</button><button data-action="today">本周</button>
+    <button data-action="next-week">下周</button></div>
+    <div class="week-days">${days.map(({ date, entries }, index) => `<div class="day">
+      <strong class="${date === current ? 'today' : ''}">周${'一二三四五六日'[index]} · ${date.slice(5)}</strong>
+      ${entries.map(({ id, title, fields, favorite }) => `<div class="slot" data-id="${id}">
+        <button data-action="open"><b>${escape(fields.start)}–${escape(fields.end)}</b>
+        <strong>${escape(title)}</strong>${escape([fields.location, fields.speaker].filter(Boolean).join(' · '))}</button>
+        ${button('favorite', 'star', favorite ? '取消收藏' : '收藏', favorite ? 'gold' : '')}</div>`).join('')}
+      ${state.user.role === 'reader' ? '' : `<button class="add-day" data-action="new" data-date="${date}" aria-label="在 ${date} 新建记录">${icon('plus')}</button>`}
+    </div>`).join('')}</div>`
+}
+
 function renderRecords() {
   const query = search.trim().toLowerCase()
   const records = scoped().filter(row => (!filter || row.plugin === filter) &&
@@ -339,9 +366,12 @@ function renderRecords() {
   if (sort === 'date') records.sort((left, right) => right.date.localeCompare(left.date))
   if (sort === 'title') records.sort((left, right) => left.title.localeCompare(right.title, 'zh-CN'))
   const container = select('#records')
+  if (weekly()) return renderWeek(container, records)
   container.className = list ? 'list' : ''
   container.innerHTML = records.map(row => {
-    const summary = recordSummary(row)
+    const summary = pluginFor(row.plugin)?.view === 'weekly'
+      ? [`${row.fields.start}–${row.fields.end}`, row.fields.location, row.fields.speaker].filter(Boolean).join(' · ')
+      : recordSummary(row)
     const plugin = pluginFor(row.plugin)
     const priority = roleValue(plugin, row.fields, 'priority')
     const overdue = isOverdue(plugin, row.fields)
@@ -382,6 +412,7 @@ function details(row) {
   const plugin = pluginFor(row.plugin)
   const fields = plugin?.fields || Object.keys(row.fields).map(key => ({ key, label: key }))
   show(row.title, `<section data-id="${row.id}">${badge(plugin)}<p>${escape(row.author)} · ${row.date} · ${access[row.access]}</p>
+    ${plugin?.view === 'weekly' && row.fields.until ? '<p>编辑或删除将影响整个重复日程。</p>' : ''}
     ${fields.map(field => {
       const value = row.fields[field.key]
       if (field.type === 'checkbox') return `<h4>${escape(field.label)}</h4><div class="notes">${value ? '是' : '否'}</div>`
@@ -436,6 +467,10 @@ function fieldsFor(plugin, row) {
     const name = `field-${field.key}`
     const attrs = `name="${name}" ${field.required ? 'required' : ''}`
     const value = row?.fields[field.key]
+    if (plugin.view === 'weekly' && ['start', 'end', 'until'].includes(field.key)) {
+      const type = field.key === 'until' ? 'date' : 'time'
+      return `<label>${escape(field.label)}${field.required ? ' *' : ''}<input type="${type}" ${attrs} value="${escape(value)}"></label>`
+    }
     if (field.format === 'markdown') {
       return `<div class="field-group"><span class="field-title">${escape(field.label)}${field.required ? ' *' : ''}</span>
         <div class="md-editor" data-mode="edit" data-field="${field.key}">
@@ -601,16 +636,15 @@ function setMarkdownMode(editorEl, mode) {
   if (mode !== 'edit') syncPreview(editorEl)
 }
 
-function editor(row) {
+function editor(row, date) {
   editingRow = row || null
   pendingFiles = []
   removedAttachments = new Set()
   const plugin = row ? pluginFor(row.plugin) : pluginFor(filter) || state.plugins[0]
-  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)
   show(row ? '编辑记录' : '新建记录', `<form id="record" data-id="${row?.id || ''}">
     <div class="pair"><label>记录类型<select name="plugin" ${row ? 'disabled' : ''}>
     ${options(Object.fromEntries(state.plugins.map(item => [item.id, item.name])), plugin.id)}</select></label>
-    <label>记录日期<input type="date" name="date" value="${row?.date || today}" required></label></div>
+    <label><span id="date-label">${plugin.view === 'weekly' ? '首次日期' : '记录日期'}</span><input type="date" name="date" value="${row?.date || date || (weekly() && weekDate) || today()}" required></label></div>
     <label>标题 *<input name="title" value="${escape(row?.title)}" maxlength="120" required></label>
     <div id="fields">${fieldsFor(plugin, row)}</div>
     <div id="attachments-slot">${attachmentEditorHtml(plugin)}</div>
@@ -620,6 +654,92 @@ function editor(row) {
      { wide: isWide(plugin, row) })
   syncConditional(select('#record'))
   renderAttachmentDrafts()
+}
+
+const excelHeader = value => String(value ?? '').trim().toLowerCase()
+const firstValue = (row, names) => {
+  const entry = Object.entries(row).find(([key, value]) =>
+    names.some(name => excelHeader(key).includes(name)) && String(value ?? '').trim())
+  return entry?.[1] ?? ''
+}
+const weekdayValue = value => {
+  const text = String(value ?? '').trim()
+  const number = Number(text.replace(/[^\d]/g, ''))
+  if (number >= 1 && number <= 7) return number - 1
+  return ['一', '二', '三', '四', '五', '六', '日'].findIndex(day => text.includes(day))
+}
+const periodTime = {
+  1: ['08:00', '08:50'], 2: ['08:55', '09:45'], 3: ['10:00', '10:50'],
+  4: ['10:55', '11:45'], 5: ['14:00', '14:50'], 6: ['14:55', '15:45'],
+  7: ['16:00', '16:50'], 8: ['16:55', '17:45'], 9: ['19:00', '19:50'],
+  10: ['19:55', '20:45'], 11: ['20:50', '21:40']
+}
+function parsePeriods(value) {
+  const text = String(value ?? '').replace(/[至到—–~]/g, '-')
+  const numbers = [...text.matchAll(/\d+/g)].map(match => Number(match[0])).filter(number => periodTime[number])
+  if (!numbers.length) return null
+  return [periodTime[numbers[0]][0], periodTime[numbers.at(-1)][1]]
+}
+function parseWeeks(value) {
+  const text = String(value ?? '').replace(/[周週]/g, '').replace(/[至到—–~]/g, '-')
+  const weeks = new Set()
+  for (const part of text.split(/[,，、\s]+/).filter(Boolean)) {
+    const [from, to = from] = part.split('-').map(Number)
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from || to > 52) continue
+    for (let week = from; week <= to; week++) weeks.add(week)
+  }
+  return [...weeks].sort((left, right) => left - right)
+}
+function importRows(rows, monday) {
+  const result = []
+  for (const [index, row] of rows.entries()) {
+    const title = String(firstValue(row, ['课程名称', '课程名', '课程', '名称']) || '').trim()
+    const day = weekdayValue(firstValue(row, ['星期', '周几', '星期几']))
+    const periods = parsePeriods(firstValue(row, ['节次', '上课节', '课节', '时间']))
+    const weeks = parseWeeks(firstValue(row, ['周次', '上课周', '教学周']))
+    const location = String(firstValue(row, ['教室', '地点', '上课地点']) || '').trim()
+    const speaker = String(firstValue(row, ['教师', '老师', '任课']) || '').trim()
+    if (!title || day < 0 || !periods || !weeks.length) continue
+    for (let cursor = 0; cursor < weeks.length;) {
+      const startWeek = weeks[cursor]
+      let endWeek = startWeek
+      while (weeks[cursor + 1] === endWeek + 1) endWeek = weeks[++cursor]
+      const date = shiftDate(monday, (startWeek - 1) * 7 + day)
+      result.push({
+        title, date, tags: ['Excel导入'], access: 'private',
+        fields: { start: periods[0], end: periods[1], until: endWeek === startWeek
+          ? '' : shiftDate(monday, (endWeek - 1) * 7 + day), location, speaker, notes: '' },
+        source: index + 2
+      })
+      cursor++
+    }
+  }
+  return result
+}
+function importExcel() {
+  const monday = shiftDate(today(), -((new Date(today()).getUTCDay() + 6) % 7))
+  show('导入 Excel 课程表', `<form id="excel-import">
+    <p>支持每行一门课的表格。表头可使用课程名称、星期、节次、周次、教师和教室。连续周次会合并为一条重复课程，非连续周次会分别创建课程。</p>
+    <label>学期第一周周一<input type="date" name="monday" value="${monday}" required></label>
+    <label>选择 Excel 文件<input type="file" name="file" accept=".xls,.xlsx" required></label>
+    <div class="actions"><button class="primary">读取并预览</button></div></form>`)
+}
+async function previewExcel(form) {
+  const file = form.elements.file.files[0]
+  if (!file) throw new Error('请选择 Excel 文件')
+  const data = await file.arrayBuffer()
+  const book = XLSX.read(data, { type: 'array', cellDates: true })
+  const sheet = book.Sheets[book.SheetNames[0]]
+  const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' })
+  const imported = importRows(rows, form.elements.monday.value)
+  if (!imported.length) throw new Error('未识别到课程，请检查表头和内容')
+  const duplicates = imported.filter(item => state.records.some(row =>
+    row.plugin === 'timetable' && row.title === item.title && row.date === item.date
+      && row.fields.start === item.fields.start))
+  show('确认导入课程', `<section><p>识别到 ${imported.length} 条课程，其中 ${duplicates.length} 条可能已存在。确认后将导入全部识别结果。</p>
+    <div class="import-preview">${imported.map(item => `<div><strong>${escape(item.title)}</strong><span>${item.date} · ${item.fields.start}-${item.fields.end} · ${escape(item.fields.location)}</span></div>`).join('')}</div>
+    <div class="actions"><button type="button" data-action="close">取消</button><button class="primary" data-action="confirm-import">确认导入</button></div></section>`)
+  pendingImport = imported
 }
 
 function members() {
@@ -688,7 +808,25 @@ async function act(target) {
     }).join(''),
     (state.logicPlugins || []).map(plugin => `<div class="logic-plugin"><span class="badge">${icon('bell')}${escape(plugin.name)}</span><p>进程外逻辑插件 · ${plugin.status === 'healthy' ? '运行正常' : plugin.status === 'disabled' ? '已停用' : '启动中'}</p></div>`).join('')
   ].join('') || '尚未加载插件'}</section>`)
-  if (action === 'new') return editor()
+  if (action === 'import-excel') return importExcel()
+  if (action === 'confirm-import') {
+    const imported = pendingImport
+    let created = 0
+    for (const item of imported) {
+      await api('records', 'POST', { ...item, plugin: 'timetable' })
+      created++
+    }
+    pendingImport = []
+    await refresh()
+    notify(`已导入 ${created} 条课程`)
+    return
+  }
+  if (action === 'new') return editor(undefined, target.dataset.date)
+  if (action === 'toggle-week') showWeek = !showWeek
+  if (['previous-week', 'next-week', 'today'].includes(action)) {
+    weekDate = action === 'today' ? '' : shiftDate(weekDate || today(), action === 'next-week' ? 7 : -7)
+    return renderRecords()
+  }
   if (action === 'open') return details(row)
   if (action === 'edit') return editor(row)
   if (action === 'preview-att') {
@@ -733,7 +871,11 @@ async function act(target) {
   if (action === 'favorite') await api(`records/${row.id}/favorite`, 'PUT', { favorite: !row.favorite })
   if (action === 'demo') await api('login', 'POST', { demo: true })
   if (action === 'logout') await api('logout', 'POST', {})
-  if (action === 'filter') filter = target.dataset.key
+  if (action === 'filter') {
+    filter = target.dataset.key
+    showWeek = true
+    weekDate = ''
+  }
   if (action === 'grid' || action === 'list') list = action === 'list'
   if (Object.hasOwn(scopes, action)) {
     scope = action
@@ -746,6 +888,7 @@ async function submit(form, submitter) {
   const data = Object.fromEntries(new FormData(form))
   if (form.id === 'auth') await api(state.setup ? 'setup' : 'login', 'POST', data)
   if (form.id === 'member') await api('members', 'POST', data)
+  if (form.id === 'excel-import') return previewExcel(form)
   if (form.id === 'record') {
     const row = state.records.find(item => item.id === Number(form.dataset.id))
     const plugin = pluginFor(form.elements.plugin.value)
@@ -777,7 +920,12 @@ async function submit(form, submitter) {
     }
     if (!row) {
       scope = 'home'
-      search = filter = ''
+      search = ''
+      filter = plugin.view === 'weekly' ? plugin.id : ''
+      showWeek = true
+    }
+    if (plugin.view === 'weekly' && (!row || data.date !== row.date)) {
+      weekDate = data.date
     }
     await refresh()
     notify(errors.length ? `记录已保存，但部分附件失败：${errors[0]}` : '记录已保存')
@@ -845,6 +993,7 @@ document.addEventListener('change', event => {
   }
   if (event.target.name === 'plugin') {
     const plugin = pluginFor(event.target.value)
+    select('#date-label').textContent = plugin.view === 'weekly' ? '首次日期' : '记录日期'
     pendingFiles = []
     removedAttachments = new Set()
     modal.classList.toggle('wide', isWide(plugin, null))
